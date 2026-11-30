@@ -1,6 +1,6 @@
 // Pure pieces of the CLI, kept apart from cli.ts (which runs on import) so they can be unit-tested.
 import type { FirmwareKind } from './detect.js';
-import type { DisplayChange, Effect, EffectAccent, TubeClockState } from './tubeclock.js';
+import type { CrashInfo, DisplayChange, Effect, EffectAccent, TubeClockState } from './tubeclock.js';
 
 export const COMMANDS = [
   'status', 'color', 'brightness', 'mode', 'digits', 'hours', 'timezone', 'tz', 'time',
@@ -238,6 +238,13 @@ export function formatUptime(seconds: number): string {
     .filter(([n]) => n > 0)
     .map(([n, unit]) => `${n} ${unit}`)
     .join(' ');
+}
+
+/** The `Crash` line's text for `status` (HOST-CLI-010): the cause and the addresses that were recorded. */
+export function describeCrash(crash: CrashInfo): string {
+  const { exccause, ...addrs } = crash;
+  const recorded = Object.entries(addrs).filter(([, a]) => !/^0x0+$/i.test(a));
+  return [`exccause ${exccause}`, ...recorded.map(([name, a]) => `${name} ${a}`)].join(', ');
 }
 
 /** Whether the new firmware has the time from NTP (HOST-CLI-019): `lastSync` when reported, else a known time. */

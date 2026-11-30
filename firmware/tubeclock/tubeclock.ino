@@ -134,6 +134,9 @@ static const char kVersion[] = TUBECLOCK_VERSION;
 static const int64_t kBuildEpoch = TUBECLOCK_BUILD_EPOCH;
 static const char kJson[] = "application/json";
 
+// The core keeps why the chip last started here, with the code addresses of a crash (FW-API-042).
+extern struct rst_info resetInfo;
+
 ESP8266WebServer server(80);
 Settings settings;
 Attention attention;
@@ -670,6 +673,19 @@ bool argInt(const char* name, long min, long max, long& out) {
 }
 
 // FW-API-030: the state object, shared by GET /api/state, every write and the clock_status tool.
+// FW-API-042: what the chip recorded when a watchdog or an exception restarted it, for
+// scripts/decode-crash.mjs to turn into source lines with this build's ELF; "null" after any other start.
+String crashJson() {
+  const rst_info& r = resetInfo;
+  if (r.reason != REASON_WDT_RST && r.reason != REASON_EXCEPTION_RST && r.reason != REASON_SOFT_WDT_RST) return F("null");
+  char out[160];
+  snprintf(out, sizeof(out),
+           "{\"exccause\":%u,\"epc1\":\"0x%08x\",\"epc2\":\"0x%08x\",\"epc3\":\"0x%08x\",\"excvaddr\":\"0x%08x\",\"depc\":\"0x%08x\"}",
+           static_cast<unsigned>(r.exccause), static_cast<unsigned>(r.epc1), static_cast<unsigned>(r.epc2),
+           static_cast<unsigned>(r.epc3), static_cast<unsigned>(r.excvaddr), static_cast<unsigned>(r.depc));
+  return String(out);
+}
+
 String stateJson() {
   const time_t now = time(nullptr);
   struct tm local;
@@ -741,7 +757,9 @@ String stateJson() {
   body += static_cast<uint32_t>(monoUs() / kUsPerSec);
   body += F(",\"resetReason\":\"");
   body += ESP.getResetReason();
-  body += F("\"}");
+  body += F("\",\"crash\":");
+  body += crashJson();
+  body += '}';
   return body;
 }
 
@@ -1422,7 +1440,7 @@ void onConnected() {
 
 void setup() {
   Serial.begin(115200);
-  Serial.printf("\n[tubeclock] %s, reset: %s\n", kVersion, ESP.getResetReason().c_str());
+  Serial.printf("\n[tubeclock] %s, reset: %s, crash: %s\n", kVersion, ESP.getResetReason().c_str(), crashJson().c_str());
   loadSettings();
   setupEffects();
 #ifdef TUBECLOCK_HAS_LEDS

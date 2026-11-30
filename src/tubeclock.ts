@@ -35,12 +35,24 @@ export interface TubeClockState {
   uptimeS?: number;
   /** Why the chip last started, in the ESP8266 core's words, e.g. "Power On", "Exception" (FW-API-038) */
   resetReason?: string;
+  /** What the chip recorded when a watchdog or exception restarted it, else null (FW-API-042) */
+  crash?: CrashInfo | null;
   freeHeap?: number;
   hostname?: string;
   /** ISO-8601 UTC of the last accepted NTP result, or null */
   lastSync?: string | null;
   rejectedSyncs?: number;
   [key: string]: unknown;
+}
+
+/** FW-API-042: the Xtensa exception cause and the code addresses, as `0x` hex strings. */
+export interface CrashInfo {
+  exccause: number;
+  epc1: string;
+  epc2: string;
+  epc3: string;
+  excvaddr: string;
+  depc: string;
 }
 
 export interface AttentionOptions {

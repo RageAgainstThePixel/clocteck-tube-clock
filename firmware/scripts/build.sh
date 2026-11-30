@@ -78,4 +78,6 @@ echo "image $size bytes of $limit (FW-BUD-001)"
 
 # FW-OTA-009: name the image after the version so an upload traces back to a commit.
 cp "$fw/build/device/$sketch.ino.bin" "$fw/build/device/$sketch-$version.bin"
+# FW-API-042: keep the ELF too, so decode-crash.mjs can turn a crash's addresses into source lines.
+cp "$fw/build/device/$sketch.ino.elf" "$fw/build/device/$sketch-$version.elf"
 echo "built $sketch-$version.bin"

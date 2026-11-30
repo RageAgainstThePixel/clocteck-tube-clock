@@ -102,6 +102,15 @@ test('HOST-CLI-010 status shows uptime and the last reset reason when the firmwa
   assert.doesNotMatch(await clocteckStatus({}), /Uptime/);
 });
 
+test('HOST-CLI-010 status shows a recorded crash with the addresses that were set', async () => {
+  const crash = { exccause: 4, epc1: '0x40206348', epc2: '0x00000000', epc3: '0x00000000', excvaddr: '0x00000000', depc: '0x00000000' };
+  assert.match(
+    await clocteckStatus({ uptimeS: 18, resetReason: 'Hardware Watchdog', crash }),
+    /Crash +exccause 4, epc1 0x40206348 \(npm run fw:decode-crash\)/,
+  );
+  assert.doesNotMatch(await clocteckStatus({ uptimeS: 18, resetReason: 'Power On', crash: null }), /Crash/);
+});
+
 test('HOST-CLI-011 color all is one /api/tube request; value is ignored', async () => {
   const { code } = await run(['color', 'all', '200,50,10']);
   assert.equal(code, 0);

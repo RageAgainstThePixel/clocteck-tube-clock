@@ -2162,7 +2162,9 @@ static void testMcpTools() {
       "\"display\":{\"hours\":12,\"leadingZero\":false,\"seconds\":false,\"transition\":\"crossfade\"},\"attention\":true,"
       "\"tubes\":[{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},"
       "{\"h\":360,\"s\":100}],\"lastSync\":\"2026-11-03T17:04:12Z\",\"rejectedSyncs\":4294967295,"
-      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\",\"e\":[],\"f\":{},"
+      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\","
+      "\"crash\":{\"exccause\":4294967295,\"epc1\":\"0x40201234\",\"epc2\":\"0x40201234\",\"epc3\":\"0x40201234\","
+      "\"excvaddr\":\"0x40201234\",\"depc\":\"0x40201234\"},\"e\":[],\"f\":{},"
       "\"esc\":\"a\\\"b:,{[\\\\\"}";
   d.state = big.c_str();
   r = mcp(d, toolCall("clock_status", nullptr));

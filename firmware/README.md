@@ -40,7 +40,7 @@ Anyone with the board in hand can still read the Wi-Fi password out of flash; th
 | Route | Args | |
 |---|---|---|
 | `GET /health` | | `ok`, no auth |
-| `GET /api/state` | | version, hostname, time, tz, is24h, brightness, preset, effect, display, attention, tubes, timeSource, lastSync, rejectedSyncs, uptimeS, resetReason |
+| `GET /api/state` | | version, hostname, time, tz, is24h, brightness, preset, effect, display, attention, tubes, timeSource, lastSync, rejectedSyncs, uptimeS, resetReason, crash |
 | `POST /api/tube` | `t=1-6\|all`, `h=0-360`, `s=0-100` | saved; the active effect becomes `tubes` |
 | `POST /api/brightness` | `v=0-255` | saved |
 | `POST /api/hours` | `format=12\|24` | saved |
@@ -118,6 +118,8 @@ The version is the checkout's `git describe --tags --always --dirty` (no leading
 ### Updating over Wi-Fi
 
 `npm run fw:ota` uploads `firmware/build/device/tubeclock.ino.bin` to `CLOCTECK_HOST`, checks the image first, and waits for the clock to come back. `npm run fw:ota -- <host> [image]` names another clock or image, and `npm run fw:ota -- --check` sends nothing (FW-OTA-006). The password is the API token from `.env`. If an image breaks Wi-Fi, recovery is over JP1.
+
+When the clock restarts on its own, `clocteck status` shows `Crash` with the code addresses the chip recorded. `npm run fw:decode-crash` turns them into functions and source lines, using the ELF that `build.sh` keeps for each version (`firmware/build/device/tubeclock-<version>.elf`), so keep that file for whatever build is on the clock. Read the crash before updating, because the update's own restart replaces it (FW-API-042).
 
 ### Pin-finder
 

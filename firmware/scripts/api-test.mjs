@@ -116,6 +116,15 @@ check(
   Number.isInteger(before.uptimeS) && before.uptimeS >= 0 && typeof before.resetReason === 'string' && before.resetReason.length > 0,
   JSON.stringify({ uptimeS: before.uptimeS, resetReason: before.resetReason }),
 );
+// FW-API-042: null unless a watchdog or exception restarted the chip; then the cause and addresses.
+check(
+  'FW-API-042 state has crash: null or the cause and code addresses',
+  before.crash === null ||
+    (Number.isInteger(before.crash?.exccause) &&
+      ['epc1', 'epc2', 'epc3', 'excvaddr', 'depc'].every((k) => /^0x[0-9a-f]{8}$/.test(before.crash[k]))),
+  JSON.stringify(before.crash),
+);
+if (local) check('FW-API-042 the emulator reports no crash', before.crash === null, JSON.stringify(before.crash));
 // FW-API-037, FW-TIME-006: the emulator has no NTP and no RTC, whatever its host's clock says.
 check('FW-API-037 FW-TIME-004 state says where the time came from', local ? before.timeSource === 'none' : ['ntp', 'rtc', 'none'].includes(before.timeSource), before.timeSource);
 check('FW-API-039 state names the hostname', typeof before.hostname === 'string' && before.hostname.length > 0, before.hostname);
@@ -625,6 +634,12 @@ if (await backUp(60)) {
   check('VER-004 settings restored after the restart', r.json?.preset === beforeEffect.preset && r.json?.effect?.pattern === beforeEffect.pattern && JSON.stringify(r.json?.tubes) === JSON.stringify(before.tubes), r.text);
   // Saves what was just restored, and leaves the emulator stopped as this test always has.
   await req('POST', '/api/restart');
+  // The emulator writes its flash files as it exits, so wait for that: exiting first can take the
+  // emulator down with this script (it is a plain child on Windows) and leave the test's settings saved.
+  if (local) {
+    for (let i = 0; i < 40 && (await req('GET', '/health', {}).then((x) => x.text === 'ok', () => false)); i++) await sleep(250);
+    await sleep(1000);
+  }
 } else {
   check('FW-FX-050 the clock came back after the restart', false, 'no answer in 60 s');
 }

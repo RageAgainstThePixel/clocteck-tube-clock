@@ -7,6 +7,7 @@ import { hsvToHex, parseColor, type Hsv } from './color.js';
 import {
   COMMANDS,
   commandLabel,
+  describeCrash,
   displayChange,
   effectBody,
   formatUptime,
@@ -347,6 +348,8 @@ function describeState(host: string, state: TubeClockState): string {
   if (typeof state.uptimeS === 'number') {
     lines.push(`Uptime     ${formatUptime(state.uptimeS)}${state.resetReason ? ` (last reset: ${state.resetReason})` : ''}`);
   }
+  // FW-API-042: decode-crash.mjs turns these into source lines with the build's ELF.
+  if (state.crash) lines.push(`Crash      ${describeCrash(state.crash)} (npm run fw:decode-crash)`);
   // HOST-CLI-010: the saved per-tube colors are only what the clock shows under the `tubes` pattern
   // (or on firmware from before effects); otherwise they would read as the current colors.
   if (state.effect && state.effect.pattern !== 'tubes') return lines.join('\n');

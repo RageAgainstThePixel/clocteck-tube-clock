@@ -38,7 +38,8 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
   "lastSync": "2026-11-03T17:04:12Z",
   "rejectedSyncs": 0,
   "uptimeS": 7512,
-  "resetReason": "Power On"
+  "resetReason": "Power On",
+  "crash": null
 }
 ```
 
@@ -54,6 +55,7 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
 | FW-API-038 | `uptimeS`, `resetReason`, `ip`, `rssi`, `freeHeap` | Diagnostics. `uptimeS` is whole seconds since boot (from `micros64()`, so it does not wrap at 49 days). `resetReason` is why the chip last started, in the ESP8266 core's own words (`ESP.getResetReason()`): `Power On`, `Hardware Watchdog`, `Exception`, `Software Watchdog`, `Software/System restart` (OTA, `/api/restart`), `Deep-Sleep Wake` or `External System`; the boot log line carries it too. `rssi` in dBm. | Partial: `uptimeS` and `resetReason` done (API test checks their form; the emulator always says `Power on`). `ip`, `rssi` and `freeHeap` planned. |
 | FW-API-039 | `hostname` | The compiled-in hostname (`tubeclock`). | Done (`mcp-test.mjs` needs it to send a valid `Host` to the emulator, since VER-005 keeps it from reading `FW_HOSTNAME`) |
 | FW-API-041 | `preset`, `effect`, `display` | Per FW-FX-069: `preset` name or `null`, `effect.pattern`, and the display options summary. `tubes` always holds the saved per-tube colors (the `tubes` pattern's palette), not what the effect is showing now. | Done |
+| FW-API-042 | `crash` | `null`, unless the chip last started from `Hardware Watchdog`, `Exception` or `Software Watchdog`; then what the core recorded (`resetInfo`): `{"exccause": n, "epc1", "epc2", "epc3", "excvaddr", "depc"}`, the addresses as `"0x%08x"` strings. The boot log line carries it too. `npm run fw:decode-crash [-- host]` turns the code addresses into functions and source lines with the matching ELF, which `build.sh` keeps as `firmware/build/device/tubeclock-<version>.elf`; a crash from a build whose ELF is gone cannot be decoded. Any later restart, an OTA update included, replaces it. | Done: API test checks the form (and `null` on the emulator); `decode-crash.mjs` checked against the v0.4.0 ELF. Not yet seen after a real crash. |
 | FW-API-040 | `lastSync`, `rejectedSyncs` | Time-sync health (FW-TIME-016): `lastSync` is `"YYYY-MM-DDTHH:MM:SSZ"` or `null`, `rejectedSyncs` an integer. | Done |
 
 ## General rules
