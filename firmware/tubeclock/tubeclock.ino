@@ -1370,6 +1370,9 @@ void setupWifi() {
   WiFi.mode(WIFI_STA);     // never start the access point
   WiFi.hostname(kHostname);
   WiFi.setAutoReconnect(true);
+  // FW-HW-011: keep the radio awake. Modem sleep is the default, and a hardware watchdog reset inside
+  // the SDK's Wi-Fi interrupt (wDev_ProcessFiq) was seen with it; a clock on mains has no use for it.
+  WiFi.setSleepMode(WIFI_NONE_SLEEP);
   WiFi.begin(kWifiSsid, kWifiPassword);
   Serial.printf("[wifi] joining %s\n", kWifiSsid);
 }
