@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import {
   commandLabel,
   displayChange,
+  describeSignal,
   effectBody,
   formatUptime,
   parsePalette,
@@ -124,6 +125,14 @@ test('HOST-CLI-010 uptime shows the two largest units', () => {
   assert.equal(formatUptime(3 * 86400 + 4 * 3600 + 59), '3 d 4 h');
   assert.equal(formatUptime(86400 + 30), '1 d');
   assert.equal(formatUptime(-5), '0 s');
+});
+
+test('HOST-CLI-010 signal ratings', () => {
+  assert.equal(describeSignal(-40), '-40 dBm (excellent)');
+  assert.equal(describeSignal(-55), '-55 dBm (excellent)');
+  assert.equal(describeSignal(-60), '-60 dBm (good)');
+  assert.equal(describeSignal(-72), '-72 dBm (fair)');
+  assert.equal(describeSignal(-80), '-80 dBm (weak)');
 });
 
 test('HOST-CLI-019 timeSynced uses lastSync when reported, else a known time', () => {

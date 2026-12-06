@@ -30,7 +30,10 @@ export interface TubeClockState {
   tubes: TubeHs[];
   timeSource?: 'ntp' | 'rtc' | 'none';
   ip?: string;
-  rssi?: number;
+  /** The router's signal in dBm, null while not connected (FW-API-038) */
+  rssi?: number | null;
+  /** The Wi-Fi transmit power the clock picked from the signal, in dBm (FW-HW-012) */
+  txDbm?: number;
   /** Whole seconds since the clock started (FW-API-038) */
   uptimeS?: number;
   /** Why the chip last started, in the ESP8266 core's words, e.g. "Power On", "Exception" (FW-API-038) */

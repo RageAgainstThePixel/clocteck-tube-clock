@@ -63,6 +63,7 @@
 #include "clock_core/settings.h"
 #include "clock_core/time_sync.h"
 #include "clock_core/timefmt.h"
+#include "clock_core/tx_power.h"
 
 static_assert(clock_core::ntpServerCount(TUBECLOCK_NTP_SERVERS) >= 1 &&
                   clock_core::ntpServerCount(TUBECLOCK_NTP_SERVERS) <= clock_core::kMaxNtpServers,
@@ -208,6 +209,9 @@ uint32_t ntpRetryDelayMs = 0;
 
 bool restartPending = false;
 uint32_t restartFromMs = 0;
+
+TxPowerControl txPower;  // FW-HW-012
+uint32_t txSampledMs = 0;
 
 BeepPattern beeper;
 bool buzzerOn = false;
@@ -757,7 +761,16 @@ String stateJson() {
   body += static_cast<uint32_t>(monoUs() / kUsPerSec);
   body += F(",\"resetReason\":\"");
   body += ESP.getResetReason();
-  body += F("\",\"crash\":");
+  // FW-API-038: the signal from the router in dBm, null while not connected.
+  body += F("\",\"rssi\":");
+  if (WiFi.status() == WL_CONNECTED) {
+    body += WiFi.RSSI();
+  } else {
+    body += F("null");
+  }
+  body += F(",\"txDbm\":");  // FW-HW-012
+  body += txPower.dbm();
+  body += F(",\"crash\":");
   body += crashJson();
   body += '}';
   return body;
@@ -1373,6 +1386,8 @@ void setupWifi() {
   // FW-HW-011: keep the radio awake. Modem sleep is the default, and a hardware watchdog reset inside
   // the SDK's Wi-Fi interrupt (wDev_ProcessFiq) was seen with it; a clock on mains has no use for it.
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
+  // FW-HW-012: join at full power; once connected, adjustTxPower() brings it down to what the signal needs.
+  WiFi.setOutputPower(txPower.dbm());
   WiFi.begin(kWifiSsid, kWifiPassword);
   Serial.printf("[wifi] joining %s\n", kWifiSsid);
 }
@@ -1462,11 +1477,21 @@ void setup() {
   setupServer();
 }
 
+// FW-HW-012: one sample of the router's signal; the radio is told only when the power changes.
+void adjustTxPower(bool connected) {
+  txSampledMs = millis();
+  if (!txPower.sample(connected, connected ? WiFi.RSSI() : 0)) return;
+  WiFi.setOutputPower(txPower.dbm());
+  Serial.printf("[wifi] tx %d dBm (signal %d dBm)\n", txPower.dbm(), txPower.averageRssi());
+}
+
 void loop() {
   static bool wasConnected = false;
   const bool connected = WiFi.status() == WL_CONNECTED;
   if (connected && !wasConnected) onConnected();
   if (!connected && wasConnected) Serial.println(F("[wifi] disconnected, retrying"));
+  // FW-HW-012: a drop goes to full power at once; otherwise the signal is sampled every 10 s.
+  if ((!connected && wasConnected) || millis() - txSampledMs >= TxPowerControl::kSampleMs) adjustTxPower(connected);
   wasConnected = connected;
 
   server.handleClient();

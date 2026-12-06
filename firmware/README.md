@@ -40,7 +40,7 @@ Anyone with the board in hand can still read the Wi-Fi password out of flash; th
 | Route | Args | |
 |---|---|---|
 | `GET /health` | | `ok`, no auth |
-| `GET /api/state` | | version, hostname, time, tz, is24h, brightness, preset, effect, display, attention, tubes, timeSource, lastSync, rejectedSyncs, uptimeS, resetReason, crash |
+| `GET /api/state` | | version, hostname, time, tz, is24h, brightness, preset, effect, display, attention, tubes, timeSource, lastSync, rejectedSyncs, uptimeS, resetReason, rssi, txDbm, crash |
 | `POST /api/tube` | `t=1-6\|all`, `h=0-360`, `s=0-100` | saved; the active effect becomes `tubes` |
 | `POST /api/brightness` | `v=0-255` | saved |
 | `POST /api/hours` | `format=12\|24` | saved |
@@ -110,7 +110,6 @@ sh firmware/scripts/build.sh -DTUBECLOCK_LED_PIN=13 # only these parts
 | RTC | `-DTUBECLOCK_RTC_SDA=4 -DTUBECLOCK_RTC_SCL=5` | read at boot, written after each NTP sync, holds UTC |
 | Buttons | `-DTUBECLOCK_BTN_1=0 -DTUBECLOCK_BTN_2=2 -DTUBECLOCK_BTN_3=9 -DTUBECLOCK_BTN_4=16 -DTUBECLOCK_BTN_PRESSED_LEVEL=0` | any press ends a flash; the level is what a pressed one reads, 0 turns on the internal pull-up, which GPIO 16 does not have |
 | Buzzer | `-DTUBECLOCK_BUZZER_PIN=15 -DTUBECLOCK_BUZZER_ON_LEVEL=1` | the level that sounds it |
-
 ### Version and time servers
 
 The version is the checkout's `git describe --tags --always --dirty` (no leading `v`), and the build stamps its own time as the earliest believable clock time. The image lands in `firmware/build/device/tubeclock.ino.bin` and as `tubeclock-<version>.bin`. NTP uses `time.cloudflare.com`, `time.google.com`, `time.nist.gov`; to use your own, set `TUBECLOCK_NTP_SERVERS="ntp.lan"` (up to 3, comma-separated, no public pools) before `build.sh`.

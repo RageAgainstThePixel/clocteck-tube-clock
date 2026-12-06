@@ -240,6 +240,12 @@ export function formatUptime(seconds: number): string {
     .join(' ');
 }
 
+/** The `Wi-Fi` line's text for `status` (HOST-CLI-010): dBm and a plain-words rating. */
+export function describeSignal(rssi: number): string {
+  const rating = rssi >= -55 ? 'excellent' : rssi >= -67 ? 'good' : rssi >= -75 ? 'fair' : 'weak';
+  return `${rssi} dBm (${rating})`;
+}
+
 /** The `Crash` line's text for `status` (HOST-CLI-010): the cause and the addresses that were recorded. */
 export function describeCrash(crash: CrashInfo): string {
   const { exccause, ...addrs } = crash;

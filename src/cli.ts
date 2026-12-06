@@ -8,6 +8,7 @@ import {
   COMMANDS,
   commandLabel,
   describeCrash,
+  describeSignal,
   displayChange,
   effectBody,
   formatUptime,
@@ -347,6 +348,9 @@ function describeState(host: string, state: TubeClockState): string {
   if (state.timeSource) lines.push(`Source     ${state.timeSource}${state.lastSync ? `, last NTP sync ${state.lastSync}` : ''}`);
   if (typeof state.uptimeS === 'number') {
     lines.push(`Uptime     ${formatUptime(state.uptimeS)}${state.resetReason ? ` (last reset: ${state.resetReason})` : ''}`);
+  }
+  if (typeof state.rssi === 'number') {
+    lines.push(`Wi-Fi      ${describeSignal(state.rssi)}${typeof state.txDbm === 'number' ? `, sending at ${state.txDbm} dBm` : ''}`);
   }
   // FW-API-042: decode-crash.mjs turns these into source lines with the build's ELF.
   if (state.crash) lines.push(`Crash      ${describeCrash(state.crash)} (npm run fw:decode-crash)`);

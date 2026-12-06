@@ -116,6 +116,9 @@ check(
   Number.isInteger(before.uptimeS) && before.uptimeS >= 0 && typeof before.resetReason === 'string' && before.resetReason.length > 0,
   JSON.stringify({ uptimeS: before.uptimeS, resetReason: before.resetReason }),
 );
+// The emulator's Wi-Fi mock answers RSSI with a made-up +5, so only a real clock is held to below zero.
+check('FW-API-038 state has rssi: dBm or null', before.rssi === null || (Number.isInteger(before.rssi) && (local || before.rssi < 0)), JSON.stringify(before.rssi));
+check('FW-HW-012 state has txDbm 8-20', Number.isInteger(before.txDbm) && before.txDbm >= 8 && before.txDbm <= 20, JSON.stringify(before.txDbm));
 // FW-API-042: null unless a watchdog or exception restarted the chip; then the cause and addresses.
 check(
   'FW-API-042 state has crash: null or the cause and code addresses',

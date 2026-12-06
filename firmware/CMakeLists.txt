@@ -18,6 +18,7 @@ add_library(clock_core
   core/src/settings.cpp
   core/src/time_sync.cpp
   core/src/timefmt.cpp
+  core/src/tx_power.cpp
 )
 target_include_directories(clock_core PUBLIC core/include)
 # ArduinoJson (MIT), vendored as a single header; the device and emulator builds use the same file.

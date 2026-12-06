@@ -39,6 +39,8 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
   "rejectedSyncs": 0,
   "uptimeS": 7512,
   "resetReason": "Power On",
+  "rssi": -48,
+  "txDbm": 10,
   "crash": null
 }
 ```
@@ -52,7 +54,7 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
 | FW-API-035 | `attention` | `true` while a flash is showing. | Done |
 | FW-API-036 | `tubes` | Exactly 6 entries (the clock has six tubes, OQ-19), index 0 = leftmost tube as seen from the front. `h` 0–360, `s` 0–100. Value is always 100; brightness is global. | Done |
 | FW-API-037 | `timeSource` | `"ntp"`, `"rtc"` or `"none"`: where the current time came from (FW-TIME-006). | Done (`TimeSync::source`, host-tested; API test). The default build sets the RTC's pins, but only the host test has been seen to reach `"rtc"` (checklist 10). |
-| FW-API-038 | `uptimeS`, `resetReason`, `ip`, `rssi`, `freeHeap` | Diagnostics. `uptimeS` is whole seconds since boot (from `micros64()`, so it does not wrap at 49 days). `resetReason` is why the chip last started, in the ESP8266 core's own words (`ESP.getResetReason()`): `Power On`, `Hardware Watchdog`, `Exception`, `Software Watchdog`, `Software/System restart` (OTA, `/api/restart`), `Deep-Sleep Wake` or `External System`; the boot log line carries it too. `rssi` in dBm. | Partial: `uptimeS` and `resetReason` done (API test checks their form; the emulator always says `Power on`). `ip`, `rssi` and `freeHeap` planned. |
+| FW-API-038 | `uptimeS`, `resetReason`, `ip`, `rssi`, `freeHeap` | Diagnostics. `uptimeS` is whole seconds since boot (from `micros64()`, so it does not wrap at 49 days). `resetReason` is why the chip last started, in the ESP8266 core's own words (`ESP.getResetReason()`): `Power On`, `Hardware Watchdog`, `Exception`, `Software Watchdog`, `Software/System restart` (OTA, `/api/restart`), `Deep-Sleep Wake` or `External System`; the boot log line carries it too. `rssi` is the router's signal in dBm (`WiFi.RSSI()`), `null` while not connected. `txDbm` is the transmit power the clock picked from it (FW-HW-012). | Partial: `uptimeS`, `resetReason` and `rssi` done (API test checks their form; the emulator always says `Power on`). `ip` and `freeHeap` planned. |
 | FW-API-039 | `hostname` | The compiled-in hostname (`tubeclock`). | Done (`mcp-test.mjs` needs it to send a valid `Host` to the emulator, since VER-005 keeps it from reading `FW_HOSTNAME`) |
 | FW-API-041 | `preset`, `effect`, `display` | Per FW-FX-069: `preset` name or `null`, `effect.pattern`, and the display options summary. `tubes` always holds the saved per-tube colors (the `tubes` pattern's palette), not what the effect is showing now. | Done |
 | FW-API-042 | `crash` | `null`, unless the chip last started from `Hardware Watchdog`, `Exception` or `Software Watchdog`; then what the core recorded (`resetInfo`): `{"exccause": n, "epc1", "epc2", "epc3", "excvaddr", "depc"}`, the addresses as `"0x%08x"` strings. The boot log line carries it too. `npm run fw:decode-crash [-- host]` turns the code addresses into functions and source lines with the matching ELF, which `build.sh` keeps as `firmware/build/device/tubeclock-<version>.elf`; a crash from a build whose ELF is gone cannot be decoded. Any later restart, an OTA update included, replaces it. | Done: API test checks the form (and `null` on the emulator); `decode-crash.mjs` checked against the v0.4.0 ELF. Not yet seen after a real crash. |

@@ -102,6 +102,14 @@ test('HOST-CLI-010 status shows uptime and the last reset reason when the firmwa
   assert.doesNotMatch(await clocteckStatus({}), /Uptime/);
 });
 
+test('HOST-CLI-010 status shows the Wi-Fi signal when the firmware reports it', async () => {
+  assert.match(await clocteckStatus({ rssi: -42 }), /Wi-Fi +-42 dBm \(excellent\)/);
+  assert.match(await clocteckStatus({ rssi: -70 }), /Wi-Fi +-70 dBm \(fair\)\n/);
+  assert.match(await clocteckStatus({ rssi: -45, txDbm: 9 }), /Wi-Fi +-45 dBm \(excellent\), sending at 9 dBm/);
+  assert.doesNotMatch(await clocteckStatus({ rssi: null }), /Wi-Fi/);
+  assert.doesNotMatch(await clocteckStatus({}), /Wi-Fi/);
+});
+
 test('HOST-CLI-010 status shows a recorded crash with the addresses that were set', async () => {
   const crash = { exccause: 4, epc1: '0x40206348', epc2: '0x00000000', epc3: '0x00000000', excvaddr: '0x00000000', depc: '0x00000000' };
   assert.match(

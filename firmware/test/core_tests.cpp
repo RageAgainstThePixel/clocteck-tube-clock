@@ -22,6 +22,7 @@
 #include "clock_core/settings.h"
 #include "clock_core/time_sync.h"
 #include "clock_core/timefmt.h"
+#include "clock_core/tx_power.h"
 
 using namespace clock_core;
 
@@ -2162,7 +2163,7 @@ static void testMcpTools() {
       "\"display\":{\"hours\":12,\"leadingZero\":false,\"seconds\":false,\"transition\":\"crossfade\"},\"attention\":true,"
       "\"tubes\":[{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},"
       "{\"h\":360,\"s\":100}],\"lastSync\":\"2026-11-03T17:04:12Z\",\"rejectedSyncs\":4294967295,"
-      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\","
+      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\",\"rssi\":-100,\"txDbm\":20,"
       "\"crash\":{\"exccause\":4294967295,\"epc1\":\"0x40201234\",\"epc2\":\"0x40201234\",\"epc3\":\"0x40201234\","
       "\"excvaddr\":\"0x40201234\",\"depc\":\"0x40201234\"},\"e\":[],\"f\":{},"
       "\"esc\":\"a\\\"b:,{[\\\\\"}";
@@ -2173,6 +2174,41 @@ static void testMcpTools() {
   std::string pretty;
   serializeJsonPretty(expect, pretty);
   CHECK(r.json["result"]["isError"].isNull() && textOf(r) == pretty);  // FW-MCP-032
+}
+
+// FW-HW-012: transmit power follows the router's signal.
+void testTxPower() {
+  using T = TxPowerControl;
+  CHECK(T::needDbm(-30) == T::kMinDbm && T::needDbm(-46) == T::kMinDbm);
+  CHECK(T::needDbm(-50) == 12 && T::needDbm(-58) == T::kMaxDbm && T::needDbm(-90) == T::kMaxDbm);
+
+  // Starts loud, then walks down 1 dB a sample to just above what a strong signal needs.
+  T a;
+  CHECK(a.dbm() == T::kMaxDbm && a.averageRssi() == 0);
+  int changes = 0;
+  for (int i = 0; i < 30; i++) changes += a.sample(true, -40) ? 1 : 0;
+  CHECK(a.averageRssi() == -40 && a.dbm() == T::kMinDbm && changes == T::kMaxDbm - T::kMinDbm);
+  CHECK(!a.sample(true, -40));  // settled
+
+  // A weaker signal raises it at once, once the average has moved.
+  T b;
+  for (int i = 0; i < 30; i++) b.sample(true, -50);
+  CHECK(b.dbm() == 13);  // need 12, stops 1 dB above it (hysteresis)
+  for (int i = 0; i < 10 && b.dbm() < T::kMaxDbm; i++) b.sample(true, -62);
+  CHECK(b.dbm() == T::kMaxDbm);
+
+  // One odd reading barely moves the average, so the power holds.
+  T c;
+  for (int i = 0; i < 30; i++) c.sample(true, -45);
+  const int settled = c.dbm();
+  c.sample(true, -49);
+  CHECK(c.dbm() == settled);
+
+  // Losing Wi-Fi goes straight to full power; reconnecting starts the average again.
+  CHECK(c.sample(false, 0) && c.dbm() == T::kMaxDbm && c.averageRssi() == 0);
+  CHECK(!c.sample(false, 0));
+  c.sample(true, -40);
+  CHECK(c.averageRssi() == -40 && c.dbm() == T::kMaxDbm - 1);
 }
 
 int main() {
@@ -2191,6 +2227,7 @@ int main() {
   testMcpRequestChecks();
   testMcpProtocol();
   testMcpTools();
+  testTxPower();
   testHsvToRgb();
   testScale();
   testTimeDigits();
