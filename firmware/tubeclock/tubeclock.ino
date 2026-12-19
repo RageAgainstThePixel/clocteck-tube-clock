@@ -61,6 +61,7 @@
 #include "clock_core/pins.h"
 #include "clock_core/rtc.h"
 #include "clock_core/settings.h"
+#include "clock_core/step_record.h"
 #include "clock_core/time_sync.h"
 #include "clock_core/timefmt.h"
 #include "clock_core/tx_power.h"
@@ -137,6 +138,16 @@ static const char kJson[] = "application/json";
 
 // The core keeps why the chip last started here, with the code addresses of a crash (FW-API-042).
 extern struct rst_info resetInfo;
+
+// FW-API-043: the step record lives in RTC user memory, which a watchdog restart leaves alone. The first
+// 32 words belong to the bootloader (an OTA update leaves its command there).
+#ifdef HOST_MOCK
+static uint32_t stepWords[StepRecorder::kWords];
+#else
+static volatile uint32_t* const stepWords = reinterpret_cast<volatile uint32_t*>(0x60001200) + 32;
+#endif
+StepRecorder steps(stepWords);
+StepSnapshot lastSteps;  // what the previous run left there
 
 ESP8266WebServer server(80);
 Settings settings;
@@ -249,6 +260,7 @@ void loadSettings() {
 // same write costs no flash wear.
 void saveSettings(const Settings& before) {
   if (sameSettings(before, settings)) return;
+  StepScope step(steps, Step::kSave);
   uint8_t blob[kSettingsBlobSize];
   encodeSettings(settings, blob);
   for (size_t i = 0; i < kSettingsBlobSize; i++) EEPROM.write(i, blob[i]);
@@ -320,7 +332,10 @@ const char* ntpServer(int slot) {
 
 // FW-TIME-001, FW-TIME-010: restarting SNTP also sends a request at once, so this doubles as
 // "sync now" after a Wi-Fi reconnect (FW-TIME-011).
-void applyTimeZone() { configTime(settings.tz, ntpServer(0), ntpServer(1), ntpServer(2)); }
+void applyTimeZone() {
+  StepScope step(steps, Step::kTime);
+  configTime(settings.tz, ntpServer(0), ntpServer(1), ntpServer(2));
+}
 
 #ifndef HOST_MOCK
 // FW-TIME-011: resync at the top of each local hour. lwIP asks this right after an answer has set
@@ -338,6 +353,7 @@ extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000() {
 // rejected answer is undone and the RTC is left alone.
 void onTimeSet(bool fromSntp) {
   if (!fromSntp) return;  // our own settimeofday() undoing an answer
+  StepScope step(steps, Step::kTime);
   const uint64_t mono = monoUs();
   const int64_t answer = clockUs();
   const int64_t have = timeSync.expectedUs(mono);
@@ -422,6 +438,7 @@ size_t readSmallFile(const char* path, char* out, size_t cap) {
 }
 
 void saveEffect() {
+  StepScope step(steps, Step::kSave);
   fxDirty = false;
   char json[kFxJsonBytes];
   const size_t n = writeEffectJson(fxEngine.effect(), json, sizeof(json), true, activePreset);
@@ -430,6 +447,7 @@ void saveEffect() {
 }
 
 void saveDisplayOptions() {
+  StepScope step(steps, Step::kSave);
   char json[kDisplayJsonBytes];
   const size_t n = writeDisplayJson(displayOptions, 0, json, sizeof(json));
   if (!n || !writeFileAtomic(kDisplayFile, json, n)) Serial.println(F("[fx] /display.json not saved"));
@@ -515,6 +533,7 @@ int userPresetCount(char* line) {
 // FW-FX-042: the store with `name` left out and, when `json` is given, written anew. False if it does
 // not fit, with the old store still in place.
 bool rewritePresets(const char* name, const char* json, size_t jsonLen, char* line) {
+  StepScope step(steps, Step::kSave);
   File out = LittleFS.open(kPresetsTemp, "w");
   if (!out) return false;
   auto put = [&out](const char* text, size_t n) { return out.write(reinterpret_cast<const uint8_t*>(text), n) == n; };
@@ -549,6 +568,7 @@ void logShown(const FrameInfo& s) {
 }
 
 void updateDisplay() {
+  StepScope step(steps, Step::kFrame);
   const time_t now = time(nullptr);
   struct tm local;
   localtime_r(&now, &local);
@@ -569,7 +589,10 @@ void updateDisplay() {
 
 #ifdef TUBECLOCK_HAS_LEDS
   for (int i = 0; i < kLedCount; i++) strip.setPixelColor(i, frame[i].r, frame[i].g, frame[i].b);
-  strip.show();
+  {
+    StepScope leds(steps, Step::kLeds);
+    strip.show();
+  }
 #else
   (void)frame;
 #endif
@@ -679,15 +702,23 @@ bool argInt(const char* name, long min, long max, long& out) {
 // FW-API-030: the state object, shared by GET /api/state, every write and the clock_status tool.
 // FW-API-042: what the chip recorded when a watchdog or an exception restarted it, for
 // scripts/decode-crash.mjs to turn into source lines with this build's ELF; "null" after any other start.
+// FW-API-043 adds what the firmware was doing, how long it had run and the transmit power.
 String crashJson() {
   const rst_info& r = resetInfo;
   if (r.reason != REASON_WDT_RST && r.reason != REASON_EXCEPTION_RST && r.reason != REASON_SOFT_WDT_RST) return F("null");
-  char out[160];
+  char out[224];
   snprintf(out, sizeof(out),
-           "{\"exccause\":%u,\"epc1\":\"0x%08x\",\"epc2\":\"0x%08x\",\"epc3\":\"0x%08x\",\"excvaddr\":\"0x%08x\",\"depc\":\"0x%08x\"}",
+           "{\"exccause\":%u,\"epc1\":\"0x%08x\",\"epc2\":\"0x%08x\",\"epc3\":\"0x%08x\",\"excvaddr\":\"0x%08x\",\"depc\":\"0x%08x\"",
            static_cast<unsigned>(r.exccause), static_cast<unsigned>(r.epc1), static_cast<unsigned>(r.epc2),
            static_cast<unsigned>(r.epc3), static_cast<unsigned>(r.excvaddr), static_cast<unsigned>(r.depc));
-  return String(out);
+  String body(out);
+  if (lastSteps.valid) {
+    snprintf(out, sizeof(out), ",\"step\":\"%s\",\"upS\":%u,\"txDbm\":%d", stepName(lastSteps.step),
+             static_cast<unsigned>(lastSteps.uptimeS), lastSteps.txDbm);
+    body += out;
+  }
+  body += '}';
+  return body;
 }
 
 String stateJson() {
@@ -1399,6 +1430,7 @@ static const uint32_t kUpdateFrameMs = 80;
 void showUpdateFrame(const Frame& frame) {
 #ifdef TUBECLOCK_HAS_LEDS
   for (int i = 0; i < kLedCount; i++) strip.setPixelColor(i, frame[i].r, frame[i].g, frame[i].b);
+  StepScope leds(steps, Step::kLeds);
   strip.show();
 #else
   (void)frame;
@@ -1457,6 +1489,10 @@ void onConnected() {
 // ---- Main ----
 
 void setup() {
+  lastSteps = steps.read();  // FW-API-043: before this run writes over it
+  steps.set(Step::kStarting);
+  steps.setUptime(0);
+  steps.setTxDbm(txPower.dbm());
   Serial.begin(115200);
   Serial.printf("\n[tubeclock] %s, reset: %s, crash: %s\n", kVersion, ESP.getResetReason().c_str(), crashJson().c_str());
   loadSettings();
@@ -1482,11 +1518,14 @@ void adjustTxPower(bool connected) {
   txSampledMs = millis();
   if (!txPower.sample(connected, connected ? WiFi.RSSI() : 0)) return;
   WiFi.setOutputPower(txPower.dbm());
+  steps.setTxDbm(txPower.dbm());
   Serial.printf("[wifi] tx %d dBm (signal %d dBm)\n", txPower.dbm(), txPower.averageRssi());
 }
 
 void loop() {
   static bool wasConnected = false;
+  steps.set(Step::kWifi);
+  steps.setUptime(static_cast<uint32_t>(monoUs() / kUsPerSec));
   const bool connected = WiFi.status() == WL_CONNECTED;
   if (connected && !wasConnected) onConnected();
   if (!connected && wasConnected) Serial.println(F("[wifi] disconnected, retrying"));
@@ -1494,18 +1533,23 @@ void loop() {
   if ((!connected && wasConnected) || millis() - txSampledMs >= TxPowerControl::kSampleMs) adjustTxPower(connected);
   wasConnected = connected;
 
+  steps.set(Step::kWeb);
   server.handleClient();
   if (connected) {
+    steps.set(Step::kMdns);
     MDNS.update();
 #ifndef HOST_MOCK
+    steps.set(Step::kOta);
     ArduinoOTA.handle();
 #endif
+    steps.set(Step::kTime);
     if (ntpRetryPending && millis() - ntpRetryFromMs >= ntpRetryDelayMs) {
       ntpRetryPending = false;
       applyTimeZone();
     }
   }
 
+  steps.set(Step::kFrame);
   if (fxDirty && millis() - fxDirtyMs >= kFxSaveDebounceMs) saveEffect();  // FW-FX-051
 
   attention.expire(millis());  // FW-ATT-004
@@ -1518,4 +1562,5 @@ void loop() {
   }
 
   renderIfDue();
+  steps.set(Step::kIdle);
 }

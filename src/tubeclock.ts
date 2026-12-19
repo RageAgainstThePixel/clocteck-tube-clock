@@ -56,6 +56,12 @@ export interface CrashInfo {
   epc3: string;
   excvaddr: string;
   depc: string;
+  /** What the firmware was doing when it stopped, e.g. "leds" (FW-API-043); absent when not recorded */
+  step?: string;
+  /** Whole seconds it had run by then */
+  upS?: number;
+  /** The Wi-Fi transmit power at the time, in dBm */
+  txDbm?: number;
 }
 
 export interface AttentionOptions {

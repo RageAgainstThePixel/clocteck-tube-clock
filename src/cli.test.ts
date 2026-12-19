@@ -116,6 +116,10 @@ test('HOST-CLI-010 status shows a recorded crash with the addresses that were se
     await clocteckStatus({ uptimeS: 18, resetReason: 'Hardware Watchdog', crash }),
     /Crash +exccause 4, epc1 0x40206348 \(npm run fw:decode-crash\)/,
   );
+  assert.match(
+    await clocteckStatus({ uptimeS: 18, resetReason: 'Hardware Watchdog', crash: { ...crash, step: 'leds', upS: 7500, txDbm: 8 } }),
+    /Crash +during leds, exccause 4, epc1 0x40206348, after 2 h 5 min, sending at 8 dBm \(npm run fw:decode-crash\)/,
+  );
   assert.doesNotMatch(await clocteckStatus({ uptimeS: 18, resetReason: 'Power On', crash: null }), /Crash/);
 });
 

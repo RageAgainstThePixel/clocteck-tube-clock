@@ -34,10 +34,13 @@ if (!state.crash) {
   process.exit(0);
 }
 
+const { exccause, step, upS, txDbm, ...addrs } = state.crash;
+// FW-API-043: the last step is known even when there is no ELF to decode the addresses with.
+console.log(step === undefined ? 'last step not recorded' : `last step ${step}, after ${upS} s, sending at ${txDbm} dBm`);
+
 const elf = resolve(root, 'firmware', 'build', 'device', `tubeclock-${state.version}.elf`);
 if (!existsSync(elf)) throw new Error(`no ELF for ${state.version}: expected ${elf}`);
 
-const { exccause, ...addrs } = state.crash;
 console.log(`exccause ${exccause}`);
 // Zero means "not recorded"; only code in IRAM (0x401...) or flash (0x402...) has a source line.
 const named = Object.entries(addrs).filter(([, a]) => /^0x40[12]/i.test(a));

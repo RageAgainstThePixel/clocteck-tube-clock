@@ -248,9 +248,14 @@ export function describeSignal(rssi: number): string {
 
 /** The `Crash` line's text for `status` (HOST-CLI-010): the cause and the addresses that were recorded. */
 export function describeCrash(crash: CrashInfo): string {
-  const { exccause, ...addrs } = crash;
+  const { exccause, step, upS, txDbm, ...addrs } = crash;
   const recorded = Object.entries(addrs).filter(([, a]) => !/^0x0+$/i.test(a));
-  return [`exccause ${exccause}`, ...recorded.map(([name, a]) => `${name} ${a}`)].join(', ');
+  const parts = [`exccause ${exccause}`, ...recorded.map(([name, a]) => `${name} ${a}`)];
+  // FW-API-043: absent from older firmware, and when the record did not survive.
+  if (step !== undefined) parts.unshift(`during ${step}`);
+  if (upS !== undefined) parts.push(`after ${formatUptime(upS)}`);
+  if (txDbm !== undefined) parts.push(`sending at ${txDbm} dBm`);
+  return parts.join(', ');
 }
 
 /** Whether the new firmware has the time from NTP (HOST-CLI-019): `lastSync` when reported, else a known time. */

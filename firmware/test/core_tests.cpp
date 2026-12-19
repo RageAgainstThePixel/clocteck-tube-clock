@@ -20,6 +20,7 @@
 #include "clock_core/pins.h"
 #include "clock_core/rtc.h"
 #include "clock_core/settings.h"
+#include "clock_core/step_record.h"
 #include "clock_core/time_sync.h"
 #include "clock_core/timefmt.h"
 #include "clock_core/tx_power.h"
@@ -2165,7 +2166,7 @@ static void testMcpTools() {
       "{\"h\":360,\"s\":100}],\"lastSync\":\"2026-11-03T17:04:12Z\",\"rejectedSyncs\":4294967295,"
       "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\",\"rssi\":-100,\"txDbm\":20,"
       "\"crash\":{\"exccause\":4294967295,\"epc1\":\"0x40201234\",\"epc2\":\"0x40201234\",\"epc3\":\"0x40201234\","
-      "\"excvaddr\":\"0x40201234\",\"depc\":\"0x40201234\"},\"e\":[],\"f\":{},"
+      "\"excvaddr\":\"0x40201234\",\"depc\":\"0x40201234\",\"step\":\"starting\",\"upS\":4294967295,\"txDbm\":20},\"e\":[],\"f\":{},"
       "\"esc\":\"a\\\"b:,{[\\\\\"}";
   d.state = big.c_str();
   r = mcp(d, toolCall("clock_status", nullptr));
@@ -2174,6 +2175,39 @@ static void testMcpTools() {
   std::string pretty;
   serializeJsonPretty(expect, pretty);
   CHECK(r.json["result"]["isError"].isNull() && textOf(r) == pretty);  // FW-MCP-032
+}
+
+// FW-API-043: the step record survives a restart and is refused when it was never written.
+void testStepRecord() {
+  uint32_t words[StepRecorder::kWords] = {0, 0, 0};
+  CHECK(!StepRecorder(words).read().valid);
+  words[0] = 0xDEADBEEF;  // what RTC memory holds after a power cut
+  CHECK(!StepRecorder(words).read().valid);
+
+  StepRecorder a(words);
+  a.setUptime(4294967295u);
+  a.setTxDbm(8);
+  for (uint8_t i = 0; i < kStepCount; i++) {
+    const Step step = static_cast<Step>(i);
+    a.set(step);
+    const StepSnapshot s = StepRecorder(words).read();  // a new recorder, as after a restart
+    CHECK(s.valid && s.step == step && s.uptimeS == 4294967295u && s.txDbm == 8);
+    CHECK(std::string(stepName(step)) != "unknown");
+  }
+  words[0] ^= 1;  // a damaged word
+  CHECK(!StepRecorder(words).read().valid);
+
+  // A frame drawn during a web request goes back to the request.
+  a.set(Step::kWeb);
+  {
+    StepScope frame(a, Step::kFrame);
+    {
+      StepScope leds(a, Step::kLeds);
+      CHECK(StepRecorder(words).read().step == Step::kLeds);
+    }
+    CHECK(StepRecorder(words).read().step == Step::kFrame);
+  }
+  CHECK(a.current() == Step::kWeb && StepRecorder(words).read().step == Step::kWeb);
 }
 
 // FW-HW-012: transmit power follows the router's signal.
@@ -2228,6 +2262,7 @@ int main() {
   testMcpProtocol();
   testMcpTools();
   testTxPower();
+  testStepRecord();
   testHsvToRgb();
   testScale();
   testTimeDigits();

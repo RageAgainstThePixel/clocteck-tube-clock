@@ -127,6 +127,15 @@ check(
       ['epc1', 'epc2', 'epc3', 'excvaddr', 'depc'].every((k) => /^0x[0-9a-f]{8}$/.test(before.crash[k]))),
   JSON.stringify(before.crash),
 );
+check(
+  'FW-API-043 a crash names the last step, or has no step record at all',
+  before.crash === null ||
+    before.crash.step === undefined ||
+    (/^(starting|idle|wifi|web|mdns|ota|time|save|frame|leds)$/.test(before.crash.step) &&
+      Number.isInteger(before.crash.upS) &&
+      Number.isInteger(before.crash.txDbm)),
+  JSON.stringify(before.crash),
+);
 if (local) check('FW-API-042 the emulator reports no crash', before.crash === null, JSON.stringify(before.crash));
 // FW-API-037, FW-TIME-006: the emulator has no NTP and no RTC, whatever its host's clock says.
 check('FW-API-037 FW-TIME-004 state says where the time came from', local ? before.timeSource === 'none' : ['ntp', 'rtc', 'none'].includes(before.timeSource), before.timeSource);

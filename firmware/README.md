@@ -118,7 +118,7 @@ The version is the checkout's `git describe --tags --always --dirty` (no leading
 
 `npm run fw:ota` uploads `firmware/build/device/tubeclock.ino.bin` to `CLOCTECK_HOST`, checks the image first, and waits for the clock to come back. `npm run fw:ota -- <host> [image]` names another clock or image, and `npm run fw:ota -- --check` sends nothing (FW-OTA-006). The password is the API token from `.env`. If an image breaks Wi-Fi, recovery is over JP1.
 
-When the clock restarts on its own, `clocteck status` shows `Crash` with the code addresses the chip recorded. `npm run fw:decode-crash` turns them into functions and source lines, using the ELF that `build.sh` keeps for each version (`firmware/build/device/tubeclock-<version>.elf`), so keep that file for whatever build is on the clock. Read the crash before updating, because the update's own restart replaces it (FW-API-042).
+When the clock restarts on its own, `clocteck status` shows `Crash` with the code addresses the chip recorded. `npm run fw:decode-crash` turns them into functions and source lines, using the ELF that `build.sh` keeps for each version (`firmware/build/device/tubeclock-<version>.elf`), so keep that file for whatever build is on the clock. The crash also names the last step the firmware recorded, such as `leds` or `web`, with how long it had run (FW-API-043). Read the crash before updating, because the update's own restart replaces it (FW-API-042).
 
 ### Pin-finder
 
