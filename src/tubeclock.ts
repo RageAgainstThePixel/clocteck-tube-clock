@@ -34,6 +34,9 @@ export interface TubeClockState {
   rssi?: number | null;
   /** The Wi-Fi transmit power the clock picked from the signal, in dBm (FW-HW-012) */
   txDbm?: number;
+  /** LED frames sent again, and given up on, because an interrupt took too long, since boot (FW-API-044) */
+  ledRetries?: number;
+  ledDropped?: number;
   /** Whole seconds since the clock started (FW-API-038) */
   uptimeS?: number;
   /** Why the chip last started, in the ESP8266 core's words, e.g. "Power On", "Exception" (FW-API-038) */

@@ -13,6 +13,7 @@ add_library(clock_core
   core/src/color.cpp
   core/src/display.cpp
   core/src/effect.cpp
+  core/src/led_send.cpp
   core/src/mcp.cpp
   core/src/rtc.cpp
   core/src/settings.cpp

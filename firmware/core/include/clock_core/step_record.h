@@ -16,7 +16,7 @@ enum class Step : uint8_t {
   kTime,   // SNTP and the RTC chip
   kSave,   // EEPROM or LittleFS
   kFrame,  // working out the picture
-  kLeds,   // sending it, with interrupts off
+  kLeds,   // sending it to the LEDs
 };
 constexpr uint8_t kStepCount = 10;
 
