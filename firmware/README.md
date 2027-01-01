@@ -95,6 +95,8 @@ ArduinoJson is vendored as a single header in `firmware/third_party/ArduinoJson`
 
 ## Device build
 
+Make your own update key once, with `npm run fw:keygen`. The firmware holds the public half and takes only updates signed with the private half, so nobody else can update your clock over Wi-Fi, and you need nobody else's key (FW-OTA-010). The private key goes to `.clocteck-tube-clock/` in your home folder: back it up and never share it. Without it, the next update has to go over JP1.
+
 Inside WSL2 with arduino-cli and the `esp8266:esp8266` core:
 
 ```sh
@@ -116,7 +118,7 @@ The version is the checkout's `git describe --tags --always --dirty` (no leading
 
 ### Updating over Wi-Fi
 
-`npm run fw:ota` uploads `firmware/build/device/tubeclock.ino.bin` to `CLOCTECK_HOST`, checks the image first, and waits for the clock to come back. `npm run fw:ota -- <host> [image]` names another clock or image, and `npm run fw:ota -- --check` sends nothing (FW-OTA-006). The password is the API token from `.env`. If an image breaks Wi-Fi, recovery is over JP1.
+`npm run fw:ota` signs `firmware/build/device/tubeclock.ino.bin` with your key, uploads it to `CLOCTECK_HOST`, and waits for the clock to come back. `npm run fw:ota -- <host> [image]` names another clock or image, and `npm run fw:ota -- --check` sends nothing (FW-OTA-006). The password is the API token from `.env`. It refuses an image built with another key, because the clock would then refuse your next update. If an image breaks Wi-Fi, recovery is over JP1.
 
 When the clock restarts on its own, `clocteck status` shows `Crash` with the code addresses the chip recorded. `npm run fw:decode-crash` turns them into functions and source lines, using the ELF that `build.sh` keeps for each version (`firmware/build/device/tubeclock-<version>.elf`), so keep that file for whatever build is on the clock. The crash also names the last step the firmware recorded, such as `leds` or `web`, with how long it had run (FW-API-043). Read the crash before updating, because the update's own restart replaces it (FW-API-042).
 
@@ -133,7 +135,7 @@ When the clock restarts on its own, `clocteck status` shows `Crash` with the cod
 This needs a 3.3 V USB-serial adapter, wired as in [Hardware](#hardware), and the `npm install` dependencies. Never connect the adapter's power pin to JP1: the clock runs from its own USB-C cable.
 
 1. **Back up the stock firmware.** Run `npm run fw:backup -- COM4`, then hold pin 4 to ground while plugging in the clock, and let go after a few seconds. A verified copy lands in the git-ignored `clock/backups/`. It holds your Wi-Fi password, so keep it private. Rename the first one so you can find it, keeping its `.sha256` file's name in step.
-2. **Build and check:** `npm run fw:build`, then `npm run fw:flash -- --check firmware/build/device/tubeclock.ino.bin`.
+2. **Build and check:** `npm run fw:keygen` (once), `npm run fw:build`, then `npm run fw:flash -- --check firmware/build/device/tubeclock.ino.bin`.
 3. **Flash:** `npm run fw:flash -- --write firmware/build/device/tubeclock.ino.bin COM4`, then enter flashing mode the same way.
 4. **Unplug and plug the clock back in.** Later updates can use `npm run fw:ota`.
 

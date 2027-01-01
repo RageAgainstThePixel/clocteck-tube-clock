@@ -23,6 +23,8 @@
 
 #ifndef HOST_MOCK
 #include <ArduinoOTA.h>
+#include <BearSSLHelpers.h>
+#include <StackThunk.h>
 #include <coredecls.h>
 #include <lwip/apps/sntp.h>
 #endif
@@ -31,6 +33,9 @@
 #include "secrets.h"
 #else
 #error "secrets.h is missing: run scripts/gen-secrets.sh (it reads the repo's .env)"
+#endif
+#ifndef HOST_MOCK
+#include "ota_key.h"  // FW-OTA-010: written by build.sh
 #endif
 
 // FW-API-031: the version is the build's `git describe`, passed in by the build scripts.
@@ -1485,6 +1490,29 @@ void setupWifi() {
 }
 
 #ifndef HOST_MOCK
+// FW-OTA-010: BearSSL's RSA check, called without the core's SigningVerifier, which would also link the
+// elliptic curves and a key parser (38 KB in all, more than fits). It needs more stack than loop() has.
+extern "C" bool verifyOtaRsa(const void* signature, uint32_t signatureLen, const void* sha256) {
+  static const uint8_t kExponent[] = {1, 0, 1};
+  const br_rsa_public_key key = {const_cast<uint8_t*>(kOtaModulus), sizeof(kOtaModulus),
+                                 const_cast<uint8_t*>(kExponent), sizeof(kExponent)};
+  uint8_t signedHash[br_sha256_SIZE];
+  return br_rsa_i15_pkcs1_vrfy(static_cast<const uint8_t*>(signature), signatureLen, BR_HASH_OID_SHA256,
+                               sizeof(signedHash), &key, signedHash) == 1 &&
+         memcmp(signedHash, sha256, sizeof(signedHash)) == 0;
+}
+make_stack_thunk(verifyOtaRsa);
+extern "C" bool thunk_verifyOtaRsa(const void* signature, uint32_t signatureLen, const void* sha256);
+
+class OtaVerifier : public UpdaterVerifyClass {
+ public:
+  uint32_t length() override { return sizeof(kOtaModulus); }
+  bool verify(UpdaterHashClass* hash, const void* signature, uint32_t signatureLen) override {
+    if (!hash || !signature || signatureLen != length() || hash->len() != br_sha256_SIZE) return false;
+    return stack_thunk_get_refcnt() > 0 && thunk_verifyOtaRsa(signature, signatureLen, hash->hash());
+  }
+};
+
 static const uint8_t kUpdateBrightness = 128;
 static const uint32_t kUpdateFrameMs = 80;
 
@@ -1498,6 +1526,22 @@ void showUpdateFrame(const Frame& frame) {
 
 void showUpdateProgress(uint32_t done, uint32_t total) {
   showUpdateFrame(renderUpdateProgress(layout, done, total, millis() / kUpdateFrameMs, kUpdateBrightness));
+}
+
+// FW-OTA-010: from here on the core takes only an image signed with the private half of kOtaModulus.
+void requireSignedUpdates() {
+  static BearSSL::HashSHA256 hash;
+  static OtaVerifier verifier;
+  Update.installSignature(&hash, &verifier);
+}
+
+// Checking a signature needs BearSSL's own 6 KB stack, which is only worth its memory during an update.
+void holdSignatureStack(bool hold) {
+  static bool held = false;
+  if (hold == held) return;
+  held = hold;
+  if (hold) stack_thunk_add_ref();
+  else stack_thunk_del_ref();
 }
 
 void showUpdateFailed() {
@@ -1514,7 +1558,9 @@ void onConnected() {
 #ifndef HOST_MOCK
   ArduinoOTA.setHostname(kHostname);
   ArduinoOTA.setPassword(kApiToken);
+  requireSignedUpdates();
   ArduinoOTA.onStart([] {
+    holdSignatureStack(true);
 #ifdef TUBECLOCK_HAS_BUZZER
     // FW-HW-007: an update blocks the loop for seconds, and a pulse must not last that long.
     beeper.cancel();
@@ -1537,6 +1583,8 @@ void onConnected() {
   });
   ArduinoOTA.onError([](ota_error_t error) {
     if (error == OTA_AUTH_ERROR) return;  // a refused token must not disturb the clock
+    Serial.printf("[ota] failed: %u, updater error %u\n", error, Update.getError());
+    if (error == OTA_END_ERROR) holdSignatureStack(false);
     showUpdateFailed();
     delay(1000);
   });

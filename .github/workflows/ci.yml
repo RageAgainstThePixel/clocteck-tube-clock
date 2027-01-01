@@ -64,6 +64,10 @@ jobs:
         run: |
           arduino-cli core update-index
           arduino-cli core install "esp8266:esp8266@$ESP8266_CORE"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
       # No real secrets: the build only needs these to be set.
       - name: write placeholder settings
         shell: bash
@@ -73,6 +77,10 @@ jobs:
             echo "FW_WIFI_PASSWORD=ci-placeholder"
             echo "FW_API_TOKEN=ci-placeholder-token"
           } > .env
+      # Any key will do: nothing built here is sent to a clock.
+      - name: make a throwaway update key
+        if: matrix.target == 'device'
+        run: node firmware/scripts/keygen.mjs
       - name: build the clock, pin-finder and hardware test images
         if: matrix.target == 'device'
         shell: bash
@@ -80,11 +88,6 @@ jobs:
           sh firmware/scripts/build.sh
           sh firmware/scripts/build.sh -DTUBECLOCK_PINFINDER
           sh firmware/scripts/build.sh -DTUBECLOCK_HWTEST
-      - uses: actions/setup-node@v7
-        if: matrix.target == 'emulator'
-        with:
-          node-version: 24
-          cache: npm
       - if: matrix.target == 'emulator'
         run: npm ci
       - name: start the emulator

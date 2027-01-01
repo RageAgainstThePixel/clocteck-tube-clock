@@ -5,6 +5,9 @@ firmware/build/
 .env
 .env.*
 firmware/tubeclock/secrets.h
+# Each builder's own update key (npm run fw:keygen); the private half stays outside the checkout
+firmware/tubeclock/ota-public-key.pem
+*private-key.pem
 # Firmware images: a whole-flash backup holds the Wi-Fi password in plain text
 *.bin
 *.bin.sha256

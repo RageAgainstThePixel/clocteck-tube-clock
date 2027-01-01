@@ -2,7 +2,9 @@
 //   npm run fw:ota                      uploads firmware/build/device/tubeclock.ino.bin to CLOCTECK_HOST
 //   npm run fw:ota -- <host> [image]    names the clock and the image
 //   npm run fw:ota -- --check [...]     checks the image and host and sends nothing
-//   npm run fw:ota -- --force [...]     sends an image not named tubeclock*
+//   npm run fw:ota -- --force [...]     sends an image that would not take the next update over Wi-Fi
+//   npm run fw:ota -- --as-is [...]     adds no signature, to test that the clock refuses the image
+// Signs the image with your key from `npm run fw:keygen` (FW-OTA-010); the file itself stays unsigned.
 // Test images have no Wi-Fi, so sending one means opening the case: hence --force.
 // The token comes from .env and is never printed.
 import { createHash } from 'node:crypto';
@@ -12,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import net from 'node:net';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PRIVATE_KEY_PATH, SIGNATURE_BYTES, loadPrivateKey, signImage, trustsKey } from './signing.mjs';
 
 const OTA_PORT = 8266;
 const COMMAND_FLASH = 0;
@@ -36,7 +39,8 @@ function readEnv(key) {
 
 function checkImage(path) {
   const image = readFileSync(path);
-  if (image.length > IMAGE_LIMIT) throw new Error(`image is ${image.length} bytes, over the ${IMAGE_LIMIT} limit`);
+  const size = image.length + SIGNATURE_BYTES;
+  if (size > IMAGE_LIMIT) throw new Error(`image is ${size} bytes with its signature, over the ${IMAGE_LIMIT} limit`);
   if (image[0] !== 0xe9) throw new Error('not an ESP image');
   if (image[2] !== FLASH_MODE_DOUT) throw new Error(`flash mode is ${image[2]}, the ESP8285 needs DOUT`);
   return image;
@@ -120,7 +124,7 @@ function sendImage(server, image, clockAddress) {
             console.log(`sent ${Math.min(percent, 100)}%`);
           }
         }
-        // The clock checks the image's MD5 before it says OK.
+        // The clock checks the image's signature before it says OK (or its MD5, before v0.8.0).
         const deadline = Date.now() + RESULT_MS;
         while (!replies.includes('O') && !replies.includes('E')) {
           if (Date.now() > deadline) throw new Error('no result from the clock');
@@ -157,6 +161,7 @@ async function main() {
   };
   const checkOnly = take('--check');
   const force = take('--force');
+  const asIs = take('--as-is');
   const host = args[0] || readEnv('CLOCTECK_HOST');
   if (!host) throw new Error('name a host, or set CLOCTECK_HOST in .env');
   const path = resolve(args[1] || resolve(root, 'firmware/build/device/tubeclock.ino.bin'));
@@ -166,10 +171,18 @@ async function main() {
   if (!basename(path).startsWith('tubeclock') && !force) {
     throw new Error(`${basename(path)} is not a tubeclock image, and a test image has no Wi-Fi: --force sends it anyway`);
   }
-  const image = checkImage(path);
+  let image = checkImage(path);
+  if (!asIs) {
+    const key = loadPrivateKey();
+    if (!key) throw new Error(`no private key in ${PRIVATE_KEY_PATH}: run npm run fw:keygen, then build again`);
+    if (!trustsKey(image, key) && !force) {
+      throw new Error('this image was not built with your key, so it would not take your next update: build it again, or --force sends it anyway');
+    }
+    image = signImage(image, key);
+  }
   const imageMd5 = md5(image);
   const { address } = await lookup(host, { family: 4 });
-  console.log(`image ${basename(path)}, ${image.length} bytes, md5 ${imageMd5}`);
+  console.log(`image ${basename(path)}, ${image.length} bytes ${asIs ? 'as they are' : 'with the signature'}, md5 ${imageMd5}`);
   console.log(`clock ${host} (${address})`);
   if (checkOnly) {
     console.log('check only: nothing sent');

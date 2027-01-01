@@ -1,6 +1,6 @@
 {
   "name": "clocteck-tube-clock",
-  "version": "0.7.2",
+  "version": "0.8.0",
   "description": "Custom firmware with an on-device MCP server, CLI and TypeScript library for the ClocTeck CT-001 RGB tube clock",
   "private": true,
   "license": "MIT",
@@ -25,13 +25,14 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test \"dist/**/*.test.js\"",
+    "test": "npm run build && node --test \"dist/**/*.test.js\" \"firmware/scripts/*.test.mjs\"",
     "clocteck": "node dist/cli.js",
     "mcp": "node dist/mcp.js",
     "fw:build": "wsl -d Ubuntu-24.04 -- sh firmware/scripts/build.sh",
     "fw:emulate": "wsl -d Ubuntu-24.04 -- sh firmware/scripts/emulate.sh",
     "fw:api-test": "node firmware/scripts/api-test.mjs",
     "fw:mcp-test": "node firmware/scripts/mcp-test.mjs",
+    "fw:keygen": "node firmware/scripts/keygen.mjs",
     "fw:ota": "node firmware/scripts/ota.mjs",
     "fw:backup": "node firmware/scripts/backup.mjs",
     "fw:flash": "node firmware/scripts/flash.mjs",
