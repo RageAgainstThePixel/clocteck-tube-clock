@@ -474,12 +474,11 @@ size_t writeMcpError(int code, const char* message, char* out, size_t outCap) {
 size_t writeMcpVersionError(char* out, size_t outCap) {
   // Not -32022: this server speaks the initialize-based revisions, and a dual-era client must read
   // this 400 as "fall back to initialize", not as a modern server's version error (FW-MCP-020).
-  char message[96] = "Unsupported MCP-Protocol-Version (supported:";
-  for (const char* v : kMcpVersions) {
-    strcat(message, " ");
-    strcat(message, v);
+  char message[96];
+  size_t n = static_cast<size_t>(snprintf(message, sizeof(message), "Unsupported MCP-Protocol-Version (supported:"));
+  for (size_t i = 0; i < kMcpVersionCount && n < sizeof(message); i++) {
+    n += static_cast<size_t>(snprintf(message + n, sizeof(message) - n, " %s%s", kMcpVersions[i], i + 1 == kMcpVersionCount ? ")" : ""));
   }
-  strcat(message, ")");
   return writeMcpError(kInvalidRequest, message, out, outCap);
 }
 

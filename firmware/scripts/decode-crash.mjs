@@ -38,26 +38,27 @@ const { exccause, step, upS, txDbm, ...addrs } = state.crash;
 // FW-API-043: the last step is known even when there is no ELF to decode the addresses with.
 console.log(step === undefined ? 'last step not recorded' : `last step ${step}, after ${upS} s, sending at ${txDbm} dBm`);
 
+// The version and the addresses come from the clock, so only the expected forms go any further.
+if (!/^[0-9a-z][0-9a-z.-]*$/i.test(state.version)) throw new Error('the clock reported an unusable version');
 const elf = resolve(root, 'firmware', 'build', 'device', `tubeclock-${state.version}.elf`);
 if (!existsSync(elf)) throw new Error(`no ELF for ${state.version}: expected ${elf}`);
 
 console.log(`exccause ${exccause}`);
 // Zero means "not recorded"; only code in IRAM (0x401...) or flash (0x402...) has a source line.
-const named = Object.entries(addrs).filter(([, a]) => /^0x40[12]/i.test(a));
+const named = Object.entries(addrs).filter(([, a]) => /^0x40[12][0-9a-f]{5}$/i.test(a));
 for (const [name, a] of Object.entries(addrs)) if (!named.some(([n]) => n === name)) console.log(`${name.padEnd(8)} ${a}`);
 if (!named.length) process.exit(0);
 
 const tool = 'xtensa-lx106-elf-addr2line';
 const toWsl = (p) => p.replace(/^([A-Za-z]):\\/, (_, d) => `/mnt/${d.toLowerCase()}/`).replace(/\\/g, '/');
-// The toolchain comes with the ESP8266 core that build.sh compiles with. `wsl -e` passes the
-// arguments as they are, where `wsl --` would hand them to a shell to split again.
-const script = `$(ls -d ~/.arduino15/packages/esp8266/tools/xtensa-lx106-elf-gcc/*/bin | tail -n 1)/${tool} -pfiaC -e "$0" "$@"`;
-const addrList = named.map(([, a]) => a);
-const [cmd, cmdArgs] =
-  process.platform === 'win32'
-    ? ['wsl', ['-d', 'Ubuntu-24.04', '-e', 'sh', '-c', script, toWsl(elf), ...addrList]]
-    : ['sh', ['-c', script, elf, ...addrList]];
-const out = execFileSync(cmd, cmdArgs, { encoding: 'utf8', windowsHide: true }).trim().split('\n');
+const windows = process.platform === 'win32';
+// `wsl -e` passes the arguments as they are, where `wsl --` would hand them to a shell to split again.
+const run = (cmd, ...cmdArgs) =>
+  execFileSync(windows ? 'wsl' : cmd, windows ? ['-d', 'Ubuntu-24.04', '-e', cmd, ...cmdArgs] : cmdArgs, { encoding: 'utf8', windowsHide: true }).trim();
+// The toolchain comes with the ESP8266 core that build.sh compiles with. The shell only finds it; the
+// tool itself runs without one.
+const bin = run('sh', '-c', 'ls -d ~/.arduino15/packages/esp8266/tools/xtensa-lx106-elf-gcc/*/bin | tail -n 1');
+const out = run(`${bin}/${tool}`, '-pfiaC', '-e', windows ? toWsl(elf) : elf, ...named.map(([, a]) => a)).split('\n');
 // -i adds lines for inlined callers, each starting with " (inlined by)"; group them under their address.
 let i = 0;
 for (const line of out) {

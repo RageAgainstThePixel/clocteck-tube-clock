@@ -215,6 +215,7 @@ async function main() {
 }
 
 main().catch((err) => {
-  console.error(`OTA failed: ${err.message}`);
+  // The message can quote the clock's answer: keep it on one line.
+  console.error(`OTA failed: ${String(err.message).replace(/[\r\n]+/g, ' ')}`);
   process.exit(1);
 });
