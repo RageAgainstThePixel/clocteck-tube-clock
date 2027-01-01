@@ -37,6 +37,17 @@ if [ -n "$servers" ]; then
   ntp_flag="-DTUBECLOCK_NTP_SERVERS=\"$servers\""
 fi
 
+# FW-OTA-010: the clock takes only updates signed with the other half of this key. There is no unsigned build.
+ota_key=${FW_OTA_PUBLIC_KEY:-$fw/tubeclock/ota-public-key.pem}
+if [ "$sketch" = tubeclock ]; then
+  [ -f "$ota_key" ] || { echo "no update key in $ota_key: run npm run fw:keygen once" >&2; exit 1; }
+  modulus=$(openssl rsa -pubin -in "$ota_key" -noout -modulus | sed -n 's/^Modulus=//p')
+  if [ "${#modulus}" -ne 512 ] || ! openssl rsa -pubin -in "$ota_key" -noout -text | grep -q '^Exponent: 65537 '; then
+    echo "$ota_key is not an RSA-2048 public key with exponent 65537" >&2
+    exit 1
+  fi
+fi
+
 pins=
 if [ "$sketch" = tubeclock ]; then
   case " $* " in
@@ -58,6 +69,11 @@ if [ "$sketch" != tubeclock ]; then
   cp "$fw/$sketch/$sketch.ino" "$stage/"
 else
   cp "$fw/tubeclock/tubeclock.ino" "$fw/tubeclock/secrets.h" "$stage/"
+  {
+    echo '#pragma once'
+    echo '#include <stdint.h>'
+    echo "static const uint8_t kOtaModulus[256] = {$(printf '%s' "$modulus" | sed 's/../0x&,/g')};"
+  } > "$stage/ota_key.h"
 fi
 cp -r "$fw/core/include/clock_core" "$stage/src/"
 cp "$fw"/core/src/*.cpp "$stage/src/clock_core/"
@@ -72,8 +88,9 @@ arduino-cli compile --fqbn esp8266:esp8266:esp8285:eesz=1M64 \
 
 # FW-BUD-001: the image has to leave room for a second one during OTA.
 size=$(wc -c < "$fw/build/device/$sketch.ino.bin")
+size=$((size + 260))  # the signature that ota.mjs adds (FW-OTA-010)
 limit=481280
-echo "image $size bytes of $limit (FW-BUD-001)"
+echo "image $size bytes of $limit, with its signature (FW-BUD-001)"
 [ "$size" -le "$limit" ] || { echo "image is over the FW-BUD-001 limit of 470 KB" >&2; exit 1; }
 
 # FW-OTA-009: name the image after the version so an upload traces back to a commit.

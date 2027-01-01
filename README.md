@@ -60,6 +60,12 @@ CLOCTECK_HOST=tubeclock.local
 
 The first install means opening the case and using a serial adapter on JP1. Back up the stock firmware first, so you have a copy to go back to. The steps, the JP1 pinout and the build details are in [`firmware/README.md`](firmware/README.md).
 
+Make your own update key once. The firmware you build then takes only updates signed with it, so back up the private key file that the command names and never share it:
+
+```sh
+npm run fw:keygen
+```
+
 After that, updates go over Wi-Fi:
 
 ```sh
