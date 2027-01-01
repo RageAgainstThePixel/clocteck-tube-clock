@@ -58,6 +58,11 @@ CLOCTECK_HOST=tubeclock.local
 
 ## Installing and updating the firmware
 
+> **First time installing the custom firmware?**
+> See the [hardware and first-time flashing guide](docs/hardware-guide.md)
+> for annotated photographs, required tools, serial wiring,
+> and step-by-step installation instructions.
+
 The first install means opening the case and using a serial adapter on JP1. Back up the stock firmware first, so you have a copy to go back to. The steps, the JP1 pinout and the build details are in [`firmware/README.md`](firmware/README.md).
 
 After that, updates go over Wi-Fi:
