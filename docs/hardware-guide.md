@@ -6,7 +6,7 @@ If you only want to use the CLI with the original firmware, you do not need to o
 
 ## Identify the clock
 
-The [Clocteck CT-001](https://clocteck.com/products/6-tube-clock) is a WiFi LED Nixie Tube Clock, sold widely on Amazon.
+The [ClocTeck CT-001](https://clocteck.com/products/6-tube-clock) is a Wi-Fi LED Nixie tube clock.
 
 ![Assembled six-digit ClocTeck CT-001 clock](images/hardware/01-clock.jpg)
 
