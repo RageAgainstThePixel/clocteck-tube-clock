@@ -15,6 +15,7 @@
 #include "clock_core/color.h"
 #include "clock_core/display.h"
 #include "clock_core/effect.h"
+#include "clock_core/led_send.h"
 #include "clock_core/json.h"
 #include "clock_core/mcp.h"
 #include "clock_core/pins.h"
@@ -2164,7 +2165,7 @@ static void testMcpTools() {
       "\"display\":{\"hours\":12,\"leadingZero\":false,\"seconds\":false,\"transition\":\"crossfade\"},\"attention\":true,"
       "\"tubes\":[{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},{\"h\":360,\"s\":100},"
       "{\"h\":360,\"s\":100}],\"lastSync\":\"2026-11-03T17:04:12Z\",\"rejectedSyncs\":4294967295,"
-      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\",\"rssi\":-100,\"txDbm\":20,"
+      "\"uptimeS\":4294967295,\"resetReason\":\"Software/System restart\",\"rssi\":-100,\"txDbm\":20,\"ledRetries\":4294967295,\"ledDropped\":4294967295,"
       "\"crash\":{\"exccause\":4294967295,\"epc1\":\"0x40201234\",\"epc2\":\"0x40201234\",\"epc3\":\"0x40201234\","
       "\"excvaddr\":\"0x40201234\",\"depc\":\"0x40201234\",\"step\":\"starting\",\"upS\":4294967295,\"txDbm\":20},\"e\":[],\"f\":{},"
       "\"esc\":\"a\\\"b:,{[\\\\\"}";
@@ -2175,6 +2176,31 @@ static void testMcpTools() {
   std::string pretty;
   serializeJsonPretty(expect, pretty);
   CHECK(r.json["result"]["isError"].isNull() && textOf(r) == pretty);  // FW-MCP-032
+}
+
+// FW-HW-003, FW-HW-013: the bytes the LEDs get, and sending again when an interrupt cut a frame short.
+void testLedSend() {
+  Frame frame{};
+  frame[0] = {1, 2, 3};
+  frame[kLedCount - 1] = {4, 5, 6};
+  const auto bytes = packGrb(frame);
+  CHECK(bytes.size() == 180 && bytes[0] == 2 && bytes[1] == 1 && bytes[2] == 3);
+  CHECK(bytes[3] == 0 && bytes[177] == 5 && bytes[178] == 4 && bytes[179] == 6);
+
+  LedStats stats;
+  int waits = 0, sends = 0, failures = 0;
+  const auto wait = [&] { waits++; };
+  const auto send = [&] {
+    CHECK(waits == sends + 1);  // never sent before the LEDs are ready
+    return ++sends > failures;
+  };
+  CHECK(sendLedFrame(wait, send, stats) && sends == 1 && stats.retries == 0 && stats.dropped == 0);
+  waits = sends = 0;
+  failures = kLedSendTries - 1;  // the last try works
+  CHECK(sendLedFrame(wait, send, stats) && sends == kLedSendTries && stats.retries == 3 && stats.dropped == 0);
+  waits = sends = 0;
+  failures = 100;  // gives up rather than holding the loop
+  CHECK(!sendLedFrame(wait, send, stats) && sends == kLedSendTries && stats.retries == 6 && stats.dropped == 1);
 }
 
 // FW-API-043: the step record survives a restart and is refused when it was never written.
@@ -2263,6 +2289,7 @@ int main() {
   testMcpTools();
   testTxPower();
   testStepRecord();
+  testLedSend();
   testHsvToRgb();
   testScale();
   testTimeDigits();

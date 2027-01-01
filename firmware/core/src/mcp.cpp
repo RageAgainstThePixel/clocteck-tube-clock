@@ -62,8 +62,9 @@ constexpr int kInternalError = -32603;
 constexpr int kServerError = -32000;
 
 constexpr size_t kMaxIdChars = 64;
-// The state grew preset, effect and display (FW-FX-069), then uptime, reset reason and crash (FW-API-038, FW-API-042, FW-API-043).
-constexpr size_t kStateBytes = 896;
+// The state grew preset, effect and display (FW-FX-069), then uptime, reset reason and crash (FW-API-038, FW-API-042, FW-API-043),
+// then the LED counters (FW-API-044).
+constexpr size_t kStateBytes = 960;
 
 bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; }
 

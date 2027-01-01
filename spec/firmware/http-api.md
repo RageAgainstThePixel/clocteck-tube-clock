@@ -41,6 +41,8 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
   "resetReason": "Power On",
   "rssi": -48,
   "txDbm": 10,
+  "ledRetries": 0,
+  "ledDropped": 0,
   "crash": null
 }
 ```
@@ -58,7 +60,8 @@ Plain HTTP on port 80. All responses except `/health` are `application/json`. Qu
 | FW-API-039 | `hostname` | The compiled-in hostname (`tubeclock`). | Done (`mcp-test.mjs` needs it to send a valid `Host` to the emulator, since VER-005 keeps it from reading `FW_HOSTNAME`) |
 | FW-API-041 | `preset`, `effect`, `display` | Per FW-FX-069: `preset` name or `null`, `effect.pattern`, and the display options summary. `tubes` always holds the saved per-tube colors (the `tubes` pattern's palette), not what the effect is showing now. | Done |
 | FW-API-042 | `crash` | `null`, unless the chip last started from `Hardware Watchdog`, `Exception` or `Software Watchdog`; then what the core recorded (`resetInfo`): `{"exccause": n, "epc1", "epc2", "epc3", "excvaddr", "depc"}`, the addresses as `"0x%08x"` strings. The boot log line carries it too. `npm run fw:decode-crash [-- host]` turns the code addresses into functions and source lines with the matching ELF, which `build.sh` keeps as `firmware/build/device/tubeclock-<version>.elf`; a crash from a build whose ELF is gone cannot be decoded. Any later restart, an OTA update included, replaces it. | Done: API test checks the form (and `null` on the emulator); `decode-crash.mjs` checked against the v0.4.0 ELF. Real crashes since v0.5.0 decoded to `wDev_ProcessFiq`. `epc1` after a hardware watchdog can be left over from an earlier interrupt, so it does not prove where the chip stopped; hence FW-API-043. |
-| FW-API-043 | `crash.step`, `crash.upS`, `crash.txDbm` | What the firmware was doing when it stopped, how many seconds it had run, and its transmit power. `StepRecorder` (core) writes the step to RTC user memory on every change; the record survives a watchdog or exception restart but not a power cut, and starts at word 32 because the bootloader uses the words before it. Steps: `starting`, `idle` (between loops, where the SDK works), `wifi`, `web`, `mdns`, `ota`, `time`, `save`, `frame` (working out the picture), `leds` (sending it with interrupts off). All three fields are absent when no valid record was found. | Partial: `testStepRecord` host-tests the record; the API test checks the form. **Gap:** not yet seen after a real crash. |
+| FW-API-043 | `crash.step`, `crash.upS`, `crash.txDbm` | What the firmware was doing when it stopped, how many seconds it had run, and its transmit power. `StepRecorder` (core) writes the step to RTC user memory on every change; the record survives a watchdog or exception restart but not a power cut, and starts at word 32 because the bootloader uses the words before it. Steps: `starting`, `idle` (between loops, where the SDK works), `wifi`, `web`, `mdns`, `ota`, `time`, `save`, `frame` (working out the picture), `leds` (sending it to the LEDs). All three fields are absent when no valid record was found. | Done: `testStepRecord` host-tests the record; the API test checks the form. Seen after a real crash on 2027-01-01 (v0.7.0: `leds`, 35888 s, 20 dBm). |
+| FW-API-044 | `ledRetries`, `ledDropped` | LED frames sent again, and frames given up on, because an interrupt took too long (FW-HW-013), counted since boot. | Done: API test checks the form (the emulator has no LEDs, so both stay 0). `npm run fw:decode-crash` prints them with the uptime. |
 | FW-API-040 | `lastSync`, `rejectedSyncs` | Time-sync health (FW-TIME-016): `lastSync` is `"YYYY-MM-DDTHH:MM:SSZ"` or `null`, `rejectedSyncs` an integer. | Done |
 
 ## General rules

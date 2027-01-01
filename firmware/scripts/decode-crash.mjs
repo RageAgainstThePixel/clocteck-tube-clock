@@ -29,6 +29,8 @@ if (args[0] === '--file') {
 }
 
 console.log(`version ${state.version}, last reset: ${state.resetReason ?? 'not reported'}`);
+// FW-API-044
+if (Number.isInteger(state.ledRetries)) console.log(`LED frames sent again: ${state.ledRetries}, dropped: ${state.ledDropped}, in ${state.uptimeS} s`);
 if (!state.crash) {
   console.log(state.crash === null ? 'no crash recorded since the last start' : 'this firmware does not report crashes');
   process.exit(0);

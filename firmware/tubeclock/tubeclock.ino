@@ -57,6 +57,7 @@
 #include "clock_core/color.h"
 #include "clock_core/display.h"
 #include "clock_core/effect.h"
+#include "clock_core/led_send.h"
 #include "clock_core/mcp.h"
 #include "clock_core/pins.h"
 #include "clock_core/rtc.h"
@@ -75,9 +76,7 @@ static_assert(clock_core::ntpServerCount(TUBECLOCK_NTP_SERVERS) >= 1 &&
 
 // Without an LED pin the build only logs what the tubes would show.
 #if defined(TUBECLOCK_LED_PIN) && !defined(HOST_MOCK)
-#include <Adafruit_NeoPixel.h>
 static_assert(clock_core::isUsableGpio(TUBECLOCK_LED_PIN) && TUBECLOCK_LED_PIN != 16, "TUBECLOCK_LED_PIN: not GPIO 6-8 or 11, and the LED driver cannot reach GPIO 16");
-Adafruit_NeoPixel strip(clock_core::kLedCount, TUBECLOCK_LED_PIN, NEO_GRB + NEO_KHZ800);
 #define TUBECLOCK_HAS_LEDS 1
 #endif
 
@@ -223,6 +222,8 @@ uint32_t restartFromMs = 0;
 
 TxPowerControl txPower;  // FW-HW-012
 uint32_t txSampledMs = 0;
+
+LedStats ledStats;  // FW-API-044
 
 BeepPattern beeper;
 bool buzzerOn = false;
@@ -555,6 +556,66 @@ bool rewritePresets(const char* name, const char* json, size_t jsonLen, char* li
   return false;
 }
 
+// ---- LEDs (FW-HW-013) ----
+
+#ifdef TUBECLOCK_HAS_LEDS
+// The WS2812 signal at 800 kHz, in CPU cycles: each bit starts high and stays high longer for a 1.
+constexpr uint32_t kLedBitCycles = F_CPU / 800000;    // 1.25 us
+constexpr uint32_t kLedZeroCycles = F_CPU / 2500000;  // 0.4 us
+constexpr uint32_t kLedOneCycles = F_CPU / 1250000;   // 0.8 us
+// The LEDs show what they have after a long enough pause. How long depends on the LED's make, so this
+// stays below the shortest known, about 6 us.
+constexpr uint32_t kLedMaxPauseCycles = F_CPU / 1000000 * 5;
+constexpr uint32_t kLedLatchUs = 300;
+
+// Sends the bytes with interrupts off for one LED at a time (30 us), not for the whole frame (1.8 ms),
+// so the Wi-Fi driver's interrupt never waits long. False when one between two LEDs took too long.
+// In RAM, because code read from flash would break the timing.
+IRAM_ATTR __attribute__((noinline)) bool sendLedBytes(const uint8_t* p, const uint8_t* end) {
+  constexpr uint32_t kPin = 1u << TUBECLOCK_LED_PIN;
+  uint32_t bitStart = esp_get_cycle_count() - kLedBitCycles;
+  while (p < end) {
+    noInterrupts();
+    if (esp_get_cycle_count() - bitStart > kLedBitCycles + kLedMaxPauseCycles) {
+      interrupts();
+      return false;
+    }
+    for (int i = 0; i < 3; i++) {
+      const uint32_t value = *p++;
+      for (uint32_t bit = 0x80; bit; bit >>= 1) {
+        const uint32_t high = value & bit ? kLedOneCycles : kLedZeroCycles;
+        while (esp_get_cycle_count() - bitStart < kLedBitCycles) {
+        }
+        bitStart = esp_get_cycle_count();
+        GPOS = kPin;
+        while (esp_get_cycle_count() - bitStart < high) {
+        }
+        GPOC = kPin;
+      }
+    }
+    interrupts();
+  }
+  return true;
+}
+
+void showLeds(const Frame& frame) {
+  static uint32_t sentUs = 0;
+  const auto bytes = packGrb(frame);
+  StepScope step(steps, Step::kLeds);
+  sendLedFrame(
+      [] {
+        while (micros() - sentUs < kLedLatchUs) {
+        }
+      },
+      [&bytes] {
+        const bool ok = sendLedBytes(bytes.data(), bytes.data() + bytes.size());
+        sentUs = micros();
+        return ok;
+      },
+      ledStats);
+}
+#endif
+
 // ---- Display ----
 
 // FW-DSP-006, FW-FX-075: digits are - when blank, colors are what the tubes get before brightness.
@@ -582,17 +643,13 @@ void updateDisplay() {
   const Frame frame = composeFrame(layout, fxEngine, attention, digitFader, displayOptions, digits, fxClock.advance(nowMs),
                                    nowMs, settings.brightness, s);
 
-  // FW-FX-072: the engine's own time, without show() or the log.
+  // FW-FX-072: the engine's own time, without the LEDs or the log.
   const uint32_t usedUs = micros() - startUs;
   if (usedUs > fxFrameMaxUs) fxFrameMaxUs = usedUs;
   if (nowMs - fxFrameLogMs >= 60000) logFrameMax();
 
 #ifdef TUBECLOCK_HAS_LEDS
-  for (int i = 0; i < kLedCount; i++) strip.setPixelColor(i, frame[i].r, frame[i].g, frame[i].b);
-  {
-    StepScope leds(steps, Step::kLeds);
-    strip.show();
-  }
+  showLeds(frame);
 #else
   (void)frame;
 #endif
@@ -801,6 +858,10 @@ String stateJson() {
   }
   body += F(",\"txDbm\":");  // FW-HW-012
   body += txPower.dbm();
+  body += F(",\"ledRetries\":");  // FW-API-044
+  body += ledStats.retries;
+  body += F(",\"ledDropped\":");
+  body += ledStats.dropped;
   body += F(",\"crash\":");
   body += crashJson();
   body += '}';
@@ -1429,9 +1490,7 @@ static const uint32_t kUpdateFrameMs = 80;
 
 void showUpdateFrame(const Frame& frame) {
 #ifdef TUBECLOCK_HAS_LEDS
-  for (int i = 0; i < kLedCount; i++) strip.setPixelColor(i, frame[i].r, frame[i].g, frame[i].b);
-  StepScope leds(steps, Step::kLeds);
-  strip.show();
+  showLeds(frame);
 #else
   (void)frame;
 #endif
@@ -1464,7 +1523,7 @@ void onConnected() {
     showUpdateProgress(0, 1);
   });
   ArduinoOTA.onProgress([](unsigned int done, unsigned int total) {
-    // FW-OTA-005: at most every 80 ms, since show() stops interrupts while the upload is running.
+    // FW-OTA-005: at most every 80 ms, since sending a frame takes time from the upload.
     static uint32_t lastShownMs = 0;
     const uint32_t nowMs = millis();
     if (nowMs - lastShownMs < kUpdateFrameMs) return;
@@ -1498,7 +1557,8 @@ void setup() {
   loadSettings();
   setupEffects();
 #ifdef TUBECLOCK_HAS_LEDS
-  strip.begin();
+  pinMode(TUBECLOCK_LED_PIN, OUTPUT);
+  digitalWrite(TUBECLOCK_LED_PIN, LOW);
 #endif
 #ifdef TUBECLOCK_HAS_BUZZER
   digitalWrite(TUBECLOCK_BUZZER_PIN, !TUBECLOCK_BUZZER_ON_LEVEL);  // off before it becomes an output
