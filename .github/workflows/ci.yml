@@ -6,7 +6,8 @@ on:
     branches: [main]
   workflow_dispatch:
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Each push to main gets its own group, so a later push never cancels an earlier one's tag.
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
@@ -108,3 +109,31 @@ jobs:
         if: failure() && matrix.target == 'emulator'
         shell: bash
         run: tail -n 200 ~/.cache/tubeclock/host/emulator.log
+  # Tags a merge that changed the version in package.json; any other push to main finds its tag already there.
+  tag:
+    name: tag version
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [host, firmware]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: create the version tag
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(gh api "repos/$GITHUB_REPOSITORY/contents/package.json?ref=$GITHUB_SHA" --jq '.content | @base64d | fromjson | .version')
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::package.json has no usable version: $version"
+            exit 1
+          fi
+          tag="v$version"
+          refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" --jq '.[].ref')
+          if grep -qxF "refs/tags/$tag" <<< "$refs"; then
+            echo "$tag already exists, nothing to do" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" --silent
+          echo "created $tag at $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
